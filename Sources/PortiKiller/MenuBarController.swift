@@ -32,6 +32,7 @@ final class MenuBarController: NSResponder, NSApplicationDelegate, NSPopoverDele
                                   owner: self, userInfo: nil)
         button.addTrackingArea(area)
         tracking = area
+        popover.appearance = NSAppearance(named: .darkAqua)
         popover.behavior = .transient
         popover.delegate = self
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -69,6 +70,7 @@ final class MenuBarController: NSResponder, NSApplicationDelegate, NSPopoverDele
         let controller = newHost()
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -167,6 +169,7 @@ final class MenuBarController: NSResponder, NSApplicationDelegate, NSPopoverDele
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.awake.set(.off)
         hoverTask?.cancel()
         dismissPreview()
         model.close()

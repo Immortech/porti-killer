@@ -12,6 +12,7 @@ final class PanelModel: ObservableObject {
     @Published var pinned = false
     @Published private(set) var listeners: [PortListener] = []
     @Published private(set) var loaded = false
+    @Published private(set) var hasProcessDetails = false
     @Published private(set) var scanError: String?
     @Published private(set) var notice: String?
     @Published private(set) var confirmation: Confirmation?
@@ -19,6 +20,15 @@ final class PanelModel: ObservableObject {
     @Published private(set) var forceOffered: Set<PortListener.ID> = []
     @Published var expanded: PortListener.ID?
 
+    @Published private(set) var details: [PortListener.ID: ServerDetails] = [:]
+    @Published private(set) var containers: [RuntimeContainer] = []
+    @Published private(set) var cleanup: [CleanupItem]?
+    @Published var selectedCleanup: Set<PortListener.ID> = []
+    @Published var query = ""
+    @Published var sort: ServerSort = .port
+    @Published var group: ServerGroup = .none
+    let awake = AwakeController()
+    private let inspector = WorkspaceInspector()
     private let service = PortService()
     private var session: UUID?
     private var polling: Task<Void, Never>?
@@ -29,6 +39,9 @@ final class PanelModel: ObservableObject {
         guard session == nil else { return }
         session = UUID()
         listeners = []
+        details = [:]
+        hasProcessDetails = false
+        containers = []
         loaded = false
         scanError = nil
         notice = nil
@@ -45,23 +58,37 @@ final class PanelModel: ObservableObject {
         pinned = false
         confirmation = nil
         expanded = nil
+        cleanup = nil
+        selectedCleanup = []
+        query = ""
     }
 
     func refresh() {
         guard let session else { return }
         polling?.cancel()
         polling = Task {
+            var nextContainerScan = Date.distantPast
             while !Task.isCancelled {
                 if !busy {
                     do {
                         let found = try await service.scan()
                         guard !Task.isCancelled, self.session == session else { return }
+                        let context = try? await inspector.inspect(found)
+                        guard !Task.isCancelled, self.session == session, !busy else { return }
+                        hasProcessDetails = context != nil
+                        details = context ?? [:]
                         listeners = found
                         let ids = Set(found.map(\.id))
                         forceOffered.formIntersection(ids)
                         if let expanded, !ids.contains(expanded) { self.expanded = nil }
                         loaded = true
                         scanError = nil
+                        if pinned && Date.now >= nextContainerScan {
+                            let running = try await inspector.containers()
+                            guard !Task.isCancelled, self.session == session else { return }
+                            containers = running
+                            nextContainerScan = Date.now.addingTimeInterval(12)
+                        }
                     } catch {
                         guard !Task.isCancelled, self.session == session else { return }
                         scanError = error.localizedDescription
@@ -95,7 +122,53 @@ final class PanelModel: ObservableObject {
     func cancelConfirmation() {
         guard !busy else { return }
         confirmation = nil
+        cleanup = nil
+        selectedCleanup = []
         notice = nil
+    }
+
+    func reviewCleanup() {
+        guard pinned, !busy, scanError == nil, loaded, hasProcessDetails else { return }
+        var owners = Set<Int32>()
+        cleanup = listeners.compactMap { row in
+            guard let detail = details[row.id], detail.cleanupCandidate,
+                  owners.insert(row.pid).inserted else { return nil }
+            return CleanupItem(plan: StopPlan(listener: row, ports: listeners.filter { $0.pid == row.pid }.map(\.port)),
+                               memory: detail.memory)
+        }
+        selectedCleanup = Set(cleanup?.map(\.id) ?? [])
+        notice = nil
+    }
+
+    func confirmCleanup() {
+        guard let session, let cleanup, !busy else { return }
+        let items = cleanup.filter { selectedCleanup.contains($0.id) }
+        guard !items.isEmpty else { return }
+        busy = true
+        action = Task {
+            var stopped = 0
+            var residentBytes: Int64 = 0
+            var skipped = [String]()
+            for item in items {
+                guard !Task.isCancelled else { return }
+                do {
+                    switch try await service.tidy(item.plan) {
+                    case .released:
+                        stopped += 1
+                        if await service.hasExited(item.plan.listener) { residentBytes += item.memory }
+                    case .stillListening, .changed: skipped.append(item.plan.listener.projectName)
+                    }
+                } catch { skipped.append(item.plan.listener.projectName) }
+            }
+            guard !Task.isCancelled, self.session == session else { return }
+            self.cleanup = nil
+            selectedCleanup = []
+            busy = false
+            notice = "Stopped \(stopped) of \(items.count)."
+            if residentBytes > 0 { notice? += " Exited processes previously used " + PanelFormat.memory(residentBytes) + "." }
+            if !skipped.isEmpty { notice? += " Skipped or still listening: " + skipped.joined(separator: ", ") + "." }
+            refresh()
+        }
     }
 
     func confirm() {
@@ -128,10 +201,26 @@ final class PanelModel: ObservableObject {
         }
     }
 
+    static func capture(projectsUnder directory: String) async throws -> PanelModel {
+        let model = PanelModel()
+        let root = URL(fileURLWithPath: directory).resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let rows = try await model.service.scan().filter { listener in
+            guard let path = listener.directory else { return false }
+            return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.pathComponents.starts(with: root)
+        }
+        model.listeners = rows
+        model.details = try await model.inspector.inspect(rows)
+        model.pinned = true
+        model.hasProcessDetails = true
+        model.loaded = true
+        return model
+    }
+
     // This fixture has no polling session, so actions and scans cannot run.
     static func screenshot() -> PanelModel {
         let model = PanelModel()
         model.pinned = true
+        model.hasProcessDetails = true
         model.loaded = true
         model.listeners = [
             .sample(port: 3000, pid: 48271, command: "node", directory: "/Projects/garden-web"),

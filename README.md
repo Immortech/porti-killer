@@ -1,10 +1,10 @@
 # Porti Killer
 
-See which project owns a busy port and stop its server from the macOS menu bar. Hover to peek at your listening TCP ports. Click the icon to keep the list open, inspect a process, or stop it.
+See which project owns a busy port and stop its server from the macOS menu bar. Hover to peek at listening ports. Click to see each server’s CPU, resident memory, Git branch, and the agent or terminal that launched it. Search the list, open a server in your browser, or review detached servers with **Tidy up**.
 
-<img src="docs/images/menu-bar.png" width="420" alt="Porti Killer showing garden-web on port 3000 and garden-api on port 3001, each with its own Stop button">
+<img src="docs/images/menu-bar.png" width="548" alt="Dark Porti Killer panel with three local servers, their branches, CPU and memory readings, and controls for cleanup and keep-awake">
 
-*The app panel with sample projects. Both servers run as `node`. Their project folders tell you which one owns port 3000.*
+*The native panel with three disposable Node servers. Their project folders and branches distinguish them at a glance. The resource readings are from the capture.*
 
 ## Install from source
 
@@ -18,6 +18,8 @@ open "$HOME/Applications/Porti Killer.app"
 ```
 
 Look for **Porti Killer** in the menu bar. **Stop** shows the process and every listening port it owns before asking it to quit. If it keeps listening, **Force Quit** is available with a second confirmation.
+
+**Keep awake** offers a timer or an agent-activity mode. For a MacBook session with the lid closed, select a mode and enable **Keep awake with lid closed**. macOS asks for administrator approval for that session. Porti Killer restores sleep when the session ends and preserves an already enabled system override.
 
 ## Contribute
 

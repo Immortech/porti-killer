@@ -43,3 +43,20 @@ On 2026-12-01 the native menu-bar item on macOS 26.4.1 passed the following chec
 An anonymous clone of the public repository built and installed 0.1.0 into a temporary Applications directory on the same Mac. The installed bundle passed `codesign --verify --strict` and rendered the README panel at 840 × 586 pixels.
 
 When a pending check passes, record the revision, date, macOS version and observed result. Identify simulations and manual observations explicitly.
+
+## Dark workspace and keep-awake verification
+
+Checked on 2 December 2026 on macOS 26.4.1, Apple silicon, using Xcode 26.4.1 and Swift 6.3.1.
+
+- The full Swift suite ran 16 tests with zero failures. The existing live tests exercised graceful stop, explicit force quit and port reuse. New tests covered resource readings, launcher ancestry, linked and detached Git HEADs, Docker and Apple container formats, and protection of a detached HTTP server that acquired a client after cleanup review.
+- The packaged menu-bar app passed strict code-signature verification. Through its real menu item, searching for the three disposable garden servers showed their ports, branches, CPU and resident memory. Expanding a row exposed the loopback address, uptime and browser link. Opening and cancelling Stop showed the affected ports. The README image captures the native panel using these measured fixture processes.
+- The cleanup review correctly showed an empty state with the attached fixtures. A separate disposable detached HTTP server became the only selected candidate. Confirming in the panel stopped it and reported its previous 22.4 MB RSS.
+- Selecting a 15-minute timer in the menu produced a process-owned PreventUserIdleSystemSleep assertion in pmset. Returning to Off released it. In agent mode, a disposable busy worker named codex was detected, the panel showed one working agent, and Off released the assertion.
+- The administrator prompt script compiled. The same shell program embedded in the launchd job ran in an isolated test directory with a simulated power setting. It enabled the override only during an active assertion, restored it on idle or app lease loss, preserved a pre-existing override through timer expiry, and recovered a journal after a simulated reboot. The plist test checked the fixed executable, session identities and restart policy.
+- Hallmark’s renderer accepts web sources. The visual check for this SwiftUI app used the native capture and AppKit accessibility tree.
+
+### Remaining device checks
+
+- Approve the temporary launchd job on a MacBook, test a physical lid close and reopen, and verify power policy restoration after ending the session. The administrator helper was not installed on the development Mac.
+- Exercise container sections with a running Docker daemon and Apple container runtime. Parser tests covered both formats. Docker was stopped and the Apple CLI was unavailable on the test Mac.
+- Check the native material fallback on macOS 14–15 and exercise VoiceOver and Reduce Transparency on-device.

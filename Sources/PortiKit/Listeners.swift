@@ -40,6 +40,11 @@ public struct StopPlan: Identifiable, Sendable {
     public let listener: PortListener
     public let ports: [Int]
     public var id: PortListener.ID { listener.id }
+
+    public init(listener: PortListener, ports: [Int]) {
+        self.listener = listener
+        self.ports = ports
+    }
 }
 
 public enum StopOutcome: Sendable {
@@ -49,13 +54,14 @@ public enum StopOutcome: Sendable {
 }
 
 enum PortError: Error, LocalizedError {
-    case unavailable, stale, busy, forceRequiresStop, sharedPort
+    case unavailable, stale, busy, forceRequiresStop, sharedPort, protectedServer
     case scan(String), signal(String)
 
     var errorDescription: String? {
         switch self {
         case .unavailable: return "macOS could not verify that this process belongs to you."
         case .stale: return "This listener has changed or exited. Refresh and select it again."
+        case .protectedServer: return "This server is now protected and was skipped."
         case .busy: return "A stop is already in progress for this process."
         case .forceRequiresStop: return "Try a graceful stop before using Force Quit."
         case .sharedPort: return "The selected listener closed. Another process is listening on this port."
@@ -96,6 +102,14 @@ public actor PortService {
     }
 
     public func stop(_ plan: StopPlan, force: Bool = false) async throws -> StopOutcome {
+        try await stop(plan, force: force, cleanup: false)
+    }
+
+    public func tidy(_ plan: StopPlan) async throws -> StopOutcome {
+        try await stop(plan, force: false, cleanup: true)
+    }
+
+    private func stop(_ plan: StopPlan, force: Bool, cleanup: Bool) async throws -> StopOutcome {
         let selected = plan.listener
         guard selected.canStop, let expected = selected.identity else { throw PortError.unavailable }
         guard !force || forceEligible.contains(selected.id) else { throw PortError.forceRequiresStop }
@@ -104,7 +118,13 @@ public actor PortService {
 
         let system = operations
         let revisedPlan: StopPlan? = try await worker.run { cancellation in
-            let current = try Self.plan(for: selected, rows: system.scan(cancellation))
+            let rows = try system.scan(cancellation)
+            var current = try Self.plan(for: selected, rows: rows)
+            if cleanup {
+                let details = try WorkspaceInspector.details(rows, cancellation: cancellation)
+                guard details[selected.id]?.cleanupCandidate == true else { throw PortError.protectedServer }
+                current = try Self.plan(for: selected, rows: system.scan(cancellation))
+            }
             guard current.ports == plan.ports else { return current }
             try cancellation.check()
             guard system.identity(selected.pid) == expected else { throw PortError.stale }
@@ -123,6 +143,12 @@ public actor PortService {
         }
         if rows.contains(where: { $0.port == selected.port }) { throw PortError.sharedPort }
         return .released
+    }
+
+    public func hasExited(_ listener: PortListener) -> Bool {
+        guard let expected = listener.identity else { return false }
+        if let current = operations.identity(listener.pid) { return current != expected }
+        return Darwin.kill(listener.pid, 0) == -1 && errno == ESRCH
     }
 
     private static func plan(for listener: PortListener, rows: [PortListener]) throws -> StopPlan {

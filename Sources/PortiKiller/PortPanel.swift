@@ -1,261 +1,145 @@
-import AppKit
 import PortiKit
 import SwiftUI
 
 struct PortPanel: View {
     @ObservedObject var model: PanelModel
     let quit: () -> Void
-    static let width: CGFloat = 420
-    private let accent = Color(red: 0.23, green: 0.55, blue: 0.44)
+    static let width: CGFloat = 548
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(Color(red: 0.15, green: 0.26, blue: 0.24),
-                                in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityHidden(true)
+                    .font(.title2).foregroundStyle(PanelTheme.mint).frame(width: 40, height: 40)
+                    .modifier(GlassSurface(radius: 13)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Porti Killer").font(.system(size: 20, weight: .semibold))
-                    Text("Local TCP listeners").font(.callout).foregroundStyle(.secondary)
+                    Text("Porti Killer").font(PanelTheme.title)
+                    Text("Local development servers").font(.callout).foregroundStyle(PanelTheme.secondary)
                 }
                 Spacer()
-                if model.pinned {
-                    Button(action: quit) {
-                        Image(systemName: "power").frame(width: 26, height: 26)
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .help("Quit Porti Killer")
-                    .accessibilityLabel("Quit Porti Killer")
-                    .keyboardShortcut("q")
+                if model.pinned && model.cleanup == nil && model.confirmation == nil {
+                    Button { model.reviewCleanup() } label: {
+                        Label("Tidy up", systemImage: "sparkles").foregroundStyle(PanelTheme.ink)
+                            .padding(.horizontal, 13).frame(height: 32).modifier(GlassSurface(radius: 16))
+                    }.buttonStyle(.plain).disabled(!model.loaded || !model.hasProcessDetails || model.busy || model.scanError != nil)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 15)
+            .padding(.horizontal, 18).padding(.vertical, 14)
 
-            Divider()
             if let notice = model.notice {
-                Text(notice)
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
+                Text(notice).font(.callout).padding(.horizontal, 18).padding(.vertical, 8)
                     .accessibilityLabel("Status: \(notice)")
             }
+            Divider()
             if let pending = model.confirmation {
-                ConfirmationView(pending: pending, busy: model.busy,
-                                 cancel: model.cancelConfirmation, confirm: model.confirm)
+                ConfirmationView(pending: pending, busy: model.busy, cancel: model.cancelConfirmation, confirm: model.confirm)
+            } else if let items = model.cleanup {
+                CleanupReview(model: model, items: items)
             } else {
                 if let message = model.scanError {
-                    HStack {
-                        Text(message).font(.callout)
-                        Spacer()
-                        if model.pinned { Button("Retry", action: model.refresh) }
-                    }
-                    .padding(14)
+                    HStack { Text(message); Spacer(); if model.pinned { Button("Retry", action: model.refresh) } }
+                        .padding(14).font(.callout)
                 }
-                if !model.loaded && model.scanError == nil {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(0..<2) { _ in
-                            HStack(spacing: 14) {
-                                RoundedRectangle(cornerRadius: 3).frame(width: 48, height: 12)
-                                RoundedRectangle(cornerRadius: 3).frame(width: 130, height: 12)
-                            }
-                        }
-                    }
-                    .foregroundStyle(.quaternary)
-                    .padding(20)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Looking for listening ports")
-                } else if model.loaded && model.listeners.isEmpty && model.scanError == nil {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("No listening ports").font(.headline)
-                        Text("Start a local server and its port will appear here.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    .padding(18)
-                } else if !model.listeners.isEmpty {
-                    listenerList
+                if model.loaded && !model.hasProcessDetails && model.scanError == nil {
+                    Text("Process details unavailable. Retrying…")
+                        .font(.callout).foregroundStyle(PanelTheme.secondary).padding(.horizontal, 18).padding(.top, 8)
                 }
+                listToolbar
+                if searching && model.pinned {
+                    TextField("Search ports, projects, or agents", text: $model.query)
+                        .textFieldStyle(.roundedBorder).focused($searchFocused).padding(.horizontal, 18).padding(.bottom, 7)
+                }
+                listBody
             }
             Divider()
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(model.scanError == nil && model.loaded ? accent : Color.secondary)
-                    .frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
-                Text(footer)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
+            HStack(spacing: 12) {
                 if model.pinned {
-                    Button(action: model.refresh) {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .help("Refresh ports")
-                    .accessibilityLabel("Refresh ports")
-                    .keyboardShortcut("r")
-                    .disabled(model.busy || model.confirmation != nil)
+                    AwakeMenu(controller: model.awake)
+                    Spacer()
+                    iconButton("Refresh ports", "arrow.clockwise", action: model.refresh)
+                        .disabled(model.busy || model.confirmation != nil || model.cleanup != nil).keyboardShortcut("r")
+                    iconButton("Quit Porti Killer", "power", action: quit).keyboardShortcut("q")
                 } else {
-                    Text("Click icon to manage")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("Click the menu bar icon to manage servers").font(.caption)
+                    Spacer()
                 }
             }
-            .frame(height: 30)
-            .padding(.horizontal, 18)
+            .foregroundStyle(PanelTheme.secondary)
+            .frame(height: 40).padding(.horizontal, 18)
         }
         .frame(width: Self.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background { PanelBackdrop() }
+        .environment(\.colorScheme, .dark)
     }
 
-    private var footer: String {
-        if model.scanError != nil { return model.loaded ? "Last scan is stale" : "Scan unavailable" }
-        guard model.loaded else { return "Scanning…" }
-        return model.listeners.count == 1 ? "1 listener" : "\(model.listeners.count) listeners"
-    }
-
-    private var listenerList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Text("PORT").frame(width: 53, alignment: .leading)
-                Text("PROJECT / PROCESS")
-                Spacer()
+    private var listToolbar: some View {
+        HStack(spacing: 9) {
+            Text("Listening ports").font(.headline)
+            if model.loaded { Text(String(model.listeners.count)).font(.callout.monospacedDigit()).foregroundStyle(PanelTheme.secondary) }
+            if model.scanError != nil && model.loaded { Text("Stale").font(.caption) }
+            Spacer()
+            if model.pinned {
+                iconButton("Search servers", "magnifyingglass") {
+                    searching.toggle()
+                    if searching { Task { @MainActor in searchFocused = true } } else { model.query = "" }
+                }.keyboardShortcut("f")
+                Menu {
+                    Picker("Sort by", selection: $model.sort) {
+                        ForEach(ServerSort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Group by", selection: $model.group) {
+                        ForEach(ServerGroup.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: { Image(systemName: "slider.horizontal.3") }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Sort and group servers").help("Sort and group servers")
             }
-            .font(.system(size: 9, weight: .semibold))
-            .tracking(0.8)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 18)
-            .padding(.top, 11)
-            .padding(.bottom, 4)
+        }.padding(.horizontal, 18).frame(height: 40)
+    }
+
+    @ViewBuilder private var listBody: some View {
+        let sections = model.sections
+        let rowCount = sections.reduce(0) { $0 + $1.rows.count }
+        let extraHeight = model.expanded == nil ? 0 : 172
+        let hasExtras = model.pinned && (!model.containers.isEmpty || model.details.values.contains { $0.workspace?.isLinked == true })
+        if !model.loaded && model.scanError == nil {
+            HStack { ProgressView().controlSize(.small); Text("Looking for listening ports…") }.padding(18)
+        } else if model.loaded {
+            if rowCount > 0 {
+                HStack(spacing: 12) {
+                    Text("Port").frame(width: 61, alignment: .leading)
+                    Text("Project").frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 10) {
+                        Text("CPU").frame(width: 51, alignment: .trailing)
+                        Text("Memory").frame(width: 68, alignment: .trailing)
+                    }
+                    if model.pinned { Color.clear.frame(width: 65, height: 1) }
+                }.font(.caption).foregroundStyle(PanelTheme.secondary).padding(.horizontal, 18).padding(.bottom, 6)
+            }
             ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(model.listeners) { listener in
-                        ListenerRow(listener: listener, model: model)
-                        if listener.id != model.listeners.last?.id {
-                            Divider().padding(.horizontal, 18)
+                VStack(alignment: .leading, spacing: 0) {
+                    if rowCount == 0 {
+                        Text(model.query.isEmpty ? "No listening ports" : "No matching servers").padding(.vertical, 14)
+                    }
+                    ForEach(sections) { section in
+                        if !section.id.isEmpty {
+                            Text(section.id).font(.callout.bold()).lineLimit(1).truncationMode(.middle).padding(.vertical, 6)
+                        }
+                        ForEach(section.rows) { row in
+                            Divider()
+                            ListenerRow(listener: row, model: model)
                         }
                     }
-                }
-            }
-            .frame(height: min(300, CGFloat(model.listeners.count) * 54
-                               + CGFloat(max(0, model.listeners.count - 1))
-                               + (model.expanded == nil ? 0 : 60)))
+                    if hasExtras { RuntimeSections(model: model) }
+                }.padding(.horizontal, 18)
+            }.frame(height: min(380, CGFloat(max(48, rowCount * 58 + extraHeight + (model.group == .none ? 0 : sections.count * 28) + (hasExtras ? 98 : 0)))))
         }
     }
-}
 
-private struct ListenerRow: View {
-    let listener: PortListener
-    @ObservedObject var model: PanelModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Text(String(listener.port))
-                    .font(.system(size: 16, weight: .semibold, design: .monospaced))
-                    .frame(width: 53, alignment: .leading)
-                    .accessibilityLabel("Port \(String(listener.port))")
-                if model.pinned {
-                    Button {
-                        model.expanded = model.expanded == listener.id ? nil : listener.id
-                    } label: {
-                        project
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Show or hide the working directory and addresses")
-                    .help(listener.directory ?? "Working directory unavailable")
-                } else {
-                    project
-                }
-                Spacer(minLength: 4)
-                if model.pinned {
-                    Button(model.forceOffered.contains(listener.id) ? "Force Quit" : "Stop") {
-                        model.prepare(listener)
-                    }
-                    .controlSize(.small)
-                    .disabled(!listener.canStop || model.busy || model.scanError != nil)
-                    .accessibilityHint("Review affected ports for \(listener.projectName)")
-                }
-            }
-            .frame(height: 54)
-            if model.expanded == listener.id {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(listener.directory ?? "Working directory unavailable")
-                        .truncationMode(.middle)
-                    Text(listener.addresses.joined(separator: ", "))
-                        .foregroundStyle(.secondary)
-                }
-                .font(.system(.caption, design: .monospaced))
-                .lineLimit(1)
-                .textSelection(.enabled)
-                .frame(height: 60, alignment: .topLeading)
-                .help(listener.directory ?? "Working directory unavailable")
-            }
-        }
-        .padding(.horizontal, 18)
-    }
-
-    private var project: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(listener.projectName)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text("\(listener.command) · PID \(String(listener.pid))")
-                .font(.system(size: 10, design: .monospaced))
-                .lineLimit(1)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-}
-
-private struct ConfirmationView: View {
-    let pending: PanelModel.Confirmation
-    let busy: Bool
-    let cancel: () -> Void
-    let confirm: () -> Void
-
-    var body: some View {
-        let process = pending.plan.listener
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(pending.force ? "Force quit" : "Stop") \(process.projectName)?")
-                .font(.headline)
-            Text("\(process.command) · PID \(String(process.pid))")
-                .font(.system(.callout, design: .monospaced)).foregroundStyle(.secondary)
-            if let directory = process.directory {
-                Text(directory).font(.caption).lineLimit(1).truncationMode(.middle).help(directory)
-            }
-            Text("Affected TCP ports").font(.callout.weight(.medium))
-            ScrollView {
-                Text(pending.plan.ports.map(String.init).joined(separator: ", "))
-                    .font(.system(.body, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-            .frame(height: pending.plan.ports.count > 8 ? 52 : 18)
-            Text(pending.force ? "This ends the process immediately. Unsaved work may be lost."
-                               : "The process will receive a request to exit gracefully.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("Cancel", action: cancel)
-                Button(pending.force ? "Force Quit" : "Stop Process", action: confirm)
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
-            }
-            .disabled(busy)
-        }
-        .padding(18)
+    private func iconButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).frame(width: 24, height: 26) }
+            .buttonStyle(.borderless).help(title).accessibilityLabel(title)
     }
 }
