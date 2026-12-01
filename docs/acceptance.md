@@ -12,7 +12,6 @@ The automated fixtures choose ephemeral ports and return their own PID in an HTT
 
 - [ ] **Identify the project.** Start one server per folder on adjacent ports. Hover over the icon while typing in another app. The preview shows both ports in numeric order with the matching folder names, and typing continues in the original app. Click to pin the panel and inspect each PID and working directory. Compare both rows with the fixture records.
 - [ ] **Operate the panel.** Move the pointer off a hover preview and verify it dismisses. Click the icon, move the pointer away and verify the panel stays open. Use the keyboard to reach a row action and cancel its confirmation. Verify Escape and an outside click each dismiss the pinned panel. Both servers should still accept connections.
-- [ ] **Suspend polling while closed.** Use scanner call counts to verify polling ceases while closed and reopening starts a fresh scan.
 - [ ] **Stop one process with multiple ports.** Give one fixture two listening ports. The stop confirmation should identify its PID and both ports. Cancel once and check both sockets, then confirm. Record that both listeners disappear after the graceful stop and the adjacent project's server remains reachable.
 - [ ] **Handle a changed owner.** Open a stop confirmation for server A. Let A exit and bind server B to the same port before confirming. The panel should refresh to B and B should still answer a connection. Repeat with a test double that reuses the PID with a different start time, and assert the signal sender receives zero calls for that stale selection.
 - [ ] **Force quit a persistent listener.** Use a fixture that records and ignores a graceful stop. Confirm a stop, observe its receipt and verify the socket remains open. Force Quit should become available. Cancel the separate confirmation and reconnect, then confirm Force Quit and verify the listener closes. Repeat the changed-owner case during force-quit confirmation and verify the replacement survives.
@@ -37,5 +36,10 @@ On 2026-12-01 the native menu-bar item on macOS 26.4.1 passed the following chec
 - Clicking opened the interactive panel. It stayed open as the pointer moved away. The macOS accessibility action on the menu-bar item also opened the panel.
 - Stop opened a confirmation for the disposable listener. Cancel returned to the list. Escape dismissed the panel, and a click on the separate test window dismissed a reopened panel.
 - With the panel pinned, a new disposable server appeared with its project name. Its row disappeared after the fixture exited. Both changes appeared automatically.
+- Monitoring the app’s own `lsof` children detected two scans during 4.4 seconds with the panel open. An equal interval after dismissal detected zero scans.
+
+## Contributor installation
+
+An anonymous clone of the public repository built and installed 0.1.0 into a temporary Applications directory on the same Mac. The installed bundle passed `codesign --verify --strict` and rendered the README panel at 840 × 586 pixels.
 
 When a pending check passes, record the revision, date, macOS version and observed result. Identify simulations and manual observations explicitly.

@@ -22,3 +22,5 @@ Look for **Porti Killer** in the menu bar. **Stop** shows the process and every 
 ## Contribute
 
 Fork the repo, run `swift test` with Xcode selected, and try your change with a disposable local server. The [contributor guide](CONTRIBUTING.md) covers development setup, testing, and pull requests. [MIT license](LICENSE).
+
+[Product behavior](docs/product.md) · [Architecture](docs/architecture.md) · [Acceptance checks](docs/acceptance.md)
